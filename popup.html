@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rotate Tool</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Rotate Tool</h1>
+    </header>
+
+    <main>
+      <p id="status" class="status">Выключен</p>
+
+      <button id="toggleBtn" class="btn">
+        <span class="btn-icon">▶</span>
+        <span class="btn-label">Включить</span>
+      </button>
+
+      <button id="reselectBtn" class="btn btn-secondary" style="display:none">
+        <span class="btn-label">Выбрать другой элемент (Alt+Shift+R)</span>
+      </button>
+
+      <ul class="hints" id="hints">
+        <li>Кликни на любой элемент страницы</li>
+        <li>Тяни <strong>угловые маркеры</strong> для масштаба или перемещай центральный круг влево для уменьшения
+          и вправо для увеличения</li>
+        <li>Вращай центральный круг для поворота</li>
+      </ul>
+    </main>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
