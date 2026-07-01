@@ -26,11 +26,17 @@
   let selectedEl          = null;
   let origTransform       = '';
   let origTransformOrigin = '';
+  let origZIndex          = '';
+  let origPosition        = '';
   let rotation = 0;
   let scale    = 1;
 
-  let hoverHighlight = null;
-  let hoveredEl      = null;
+  let hoverHighlight  = null;
+  let hoveredEl       = null;
+  let iframeOverlays  = [];
+
+  let lastMouseX = -1;
+  let lastMouseY = -1;
 
   let overlay = null;  // рамка с угловыми маркерами
   let compass = null;  // круговой виджет в центре элемента
@@ -64,9 +70,9 @@
 
   // ── Жизненный цикл ──────────────────────────────────────────────────────
 
-  // ── Хоткей Alt+Shift+R — «Выбрать другой элемент» ──────────────────────
+  // ── Хоткей Alt+Shift+E — «Выбрать другой элемент» ──────────────────────
   document.addEventListener('keydown', (e) => {
-    if (e.altKey && e.shiftKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
+    if (e.altKey && e.shiftKey && e.code === 'KeyE' && !e.ctrlKey && !e.metaKey) {
       if (isActive && selectedEl) {
         e.preventDefault();
         reselect();
@@ -74,9 +80,30 @@
     }
   }, true);
 
+  function trackMouse(e) {
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+  }
+
+  function getAppendTarget() {
+    return document.fullscreenElement || document.body;
+  }
+
+  function onFullscreenChange() {
+    if (!isActive) return;
+    const target = getAppendTarget();
+    if (hoverHighlight && hoverHighlight.parentNode !== target) target.appendChild(hoverHighlight);
+    if (overlay       && overlay.parentNode       !== target) target.appendChild(overlay);
+    if (compass       && compass.parentNode       !== target) target.appendChild(compass);
+    positionOverlay();
+    positionCompass();
+  }
+
   function activate() {
     if (isActive) return;
     isActive = true;
+    document.addEventListener('mousemove', trackMouse, true);
+    document.addEventListener('fullscreenchange', onFullscreenChange, false);
     window.addEventListener('scroll', onScrollResize, true);
     window.addEventListener('resize', onScrollResize, false);
     enterSelectingMode();
@@ -90,6 +117,8 @@
     resetElement();
     destroyOverlay();
     destroyCompass();
+    document.removeEventListener('mousemove', trackMouse, true);
+    document.removeEventListener('fullscreenchange', onFullscreenChange, false);
     window.removeEventListener('scroll', onScrollResize, true);
     window.removeEventListener('resize', onScrollResize, false);
   }
@@ -114,18 +143,80 @@
   function enterSelectingMode() {
     isSelecting = true;
     document.documentElement.style.cursor = 'crosshair';
-    document.addEventListener('click',     onSelectClick, true);
+    document.addEventListener('mousedown', onSelectMouseDown, true);
     document.addEventListener('mouseover', onSelectHover, true);
     createHighlight();
+    createIframeOverlays();
+    // Подсветить элемент, над которым уже находится курсор
+    if (lastMouseX >= 0 && lastMouseY >= 0) {
+      const el = document.elementFromPoint(lastMouseX, lastMouseY);
+      if (el && el !== document.body && el !== document.documentElement && !(el.dataset && el.dataset.etool)) {
+        hoveredEl = el;
+        const rect = el.getBoundingClientRect();
+        hoverHighlight.style.left    = rect.left   + 'px';
+        hoverHighlight.style.top     = rect.top    + 'px';
+        hoverHighlight.style.width   = rect.width  + 'px';
+        hoverHighlight.style.height  = rect.height + 'px';
+        hoverHighlight.style.display = 'block';
+      }
+    }
   }
 
   function exitSelectingMode() {
     isSelecting = false;
     document.documentElement.style.cursor = '';
-    document.removeEventListener('click',     onSelectClick, true);
+    document.removeEventListener('mousedown', onSelectMouseDown, true);
     document.removeEventListener('mouseover', onSelectHover, true);
     destroyHighlight();
+    destroyIframeOverlays();
     hoveredEl = null;
+  }
+
+  function createIframeOverlays() {
+    destroyIframeOverlays();
+    document.querySelectorAll('iframe').forEach(iframe => {
+      const rect = iframe.getBoundingClientRect();
+      const ov = document.createElement('div');
+      ov.dataset.etool = 'iframeOverlay';
+      ov.style.cssText = `
+        position: fixed !important;
+        left: ${rect.left}px !important;
+        top: ${rect.top}px !important;
+        width: ${rect.width}px !important;
+        height: ${rect.height}px !important;
+        z-index: 2147483646 !important;
+        pointer-events: all !important;
+        cursor: crosshair !important;
+        background: transparent !important;
+      `;
+      ov.addEventListener('mouseover', () => {
+        hoveredEl = iframe;
+        const r = iframe.getBoundingClientRect();
+        if (hoverHighlight) {
+          hoverHighlight.style.left    = r.left   + 'px';
+          hoverHighlight.style.top     = r.top    + 'px';
+          hoverHighlight.style.width   = r.width  + 'px';
+          hoverHighlight.style.height  = r.height + 'px';
+          hoverHighlight.style.display = 'block';
+        }
+      });
+      ov.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        document.addEventListener('mouseup', eatSelectEvent, true);
+        document.addEventListener('click',   eatSelectEvent, true);
+        exitSelectingMode();
+        selectElement(iframe);
+      });
+      getAppendTarget().appendChild(ov);
+      iframeOverlays.push(ov);
+    });
+  }
+
+  function destroyIframeOverlays() {
+    iframeOverlays.forEach(ov => ov.remove());
+    iframeOverlays = [];
   }
 
   function onSelectHover(e) {
@@ -143,15 +234,26 @@
     }
   }
 
-  function onSelectClick(e) {
+  function onSelectMouseDown(e) {
     const t = e.target;
     if (!t || t === document.body || t === document.documentElement) return;
     if (t.dataset && t.dataset.etool) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
+    // «Съедаем» mouseup и click, чтобы страничные обработчики не сработали
+    document.addEventListener('mouseup', eatSelectEvent, true);
+    document.addEventListener('click',   eatSelectEvent, true);
     exitSelectingMode();
     selectElement(t);
+  }
+
+  function eatSelectEvent(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    document.removeEventListener('mouseup', eatSelectEvent, true);
+    document.removeEventListener('click',   eatSelectEvent, true);
   }
 
   // ── Режим редактирования ─────────────────────────────────────────────────
@@ -161,9 +263,13 @@
     selectedEl          = el;
     origTransform       = el.style.transform       || '';
     origTransformOrigin = el.style.transformOrigin || '';
+    origZIndex          = el.style.zIndex          || '';
+    origPosition        = el.style.position        || '';
     rotation = 0;
     scale    = 1;
     selectedEl.style.transformOrigin = 'center center';
+    selectedEl.style.position        = 'relative';
+    selectedEl.style.zIndex          = '2147483647';
     applyTransform();
     createOverlay();
     createCompass();
@@ -176,10 +282,14 @@
     if (selectedEl) {
       selectedEl.style.transform       = origTransform;
       selectedEl.style.transformOrigin = origTransformOrigin;
+      selectedEl.style.zIndex          = origZIndex;
+      selectedEl.style.position        = origPosition;
       selectedEl = null;
     }
     origTransform       = '';
     origTransformOrigin = '';
+    origZIndex          = '';
+    origPosition        = '';
     rotation = 0;
     scale    = 1;
     document.removeEventListener('mousemove', onEditMouseMove, false);
@@ -235,7 +345,7 @@
       pointer-events: none !important;
       transition: top 0.06s, left 0.06s, width 0.06s, height 0.06s !important;
     `;
-    document.body.appendChild(hoverHighlight);
+    getAppendTarget().appendChild(hoverHighlight);
   }
 
   function destroyHighlight() {
@@ -263,7 +373,7 @@
     for (const dir of ['nw', 'ne', 'se', 'sw']) {
       overlay.appendChild(createScaleHandle(dir));
     }
-    document.body.appendChild(overlay);
+    getAppendTarget().appendChild(overlay);
   }
 
   function createScaleHandle(dir) {
@@ -413,7 +523,7 @@
     scaleBtnEl.addEventListener('mousedown', onCompassScaleDown);
     compass.appendChild(scaleBtnEl);
 
-    document.body.appendChild(compass);
+    getAppendTarget().appendChild(compass);
   }
 
   /** Обновить позицию компаса и кружка-стрелки */

@@ -4,7 +4,7 @@
   "version": "1.0",
   "description": "Поворачивайте и масштабируйте любой элемент на странице",
 
-  "permissions": ["activeTab", "tabs", "storage", "scripting"],
+  "permissions": ["activeTab", "scripting"],
 
   "action": {
     "default_popup": "popup.html",
